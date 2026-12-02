@@ -35,7 +35,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
   overflow:hidden;overflow-wrap:anywhere;line-height:1.1;transition:background .05s,transform .05s}
 .pad.on{background:var(--c);color:#fff;box-shadow:0 0 22px color-mix(in srgb,var(--c) 55%,transparent)}
 .pad.flash{transform:scale(.97)}
-.pad>span{max-height:100%;max-width:100%}
+.pad{min-height:0}
+.pad>span{position:absolute;inset:8px;display:grid;place-items:center;text-align:center;overflow:hidden}
 .rot-left .pad>span{writing-mode:vertical-rl;transform:rotate(180deg)}
 .rot-right .pad>span{writing-mode:vertical-rl}
 .pad small{position:absolute;left:8px;bottom:5px;font-size:11px;font-weight:500;color:var(--mute)}
@@ -233,13 +234,14 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
       b.dataset.id = p.id;
       b.style.setProperty('--c', p.color);
       b.style.gridArea = `${p.y + 1} / ${p.x + 1} / span ${p.h} / span ${p.w}`;
-      const t = document.createElement('span'); t.textContent = p.label || '—'; b.appendChild(t);
+      const t = document.createElement('span'); t.className = 'lbl'; t.textContent = p.label || '—'; b.appendChild(t);
       if (editing) {
         const s = document.createElement('small'); s.textContent = (p.type === 'cc' ? 'CC ' : 'N ') + p.num + (p.ch > 1 ? ' · ch' + p.ch : ''); b.appendChild(s);
         const r = document.createElement('div'); r.className = 'rs'; b.appendChild(r);
       }
       grid.appendChild(b);
     }
+    fitAll();
     $('editBtn').textContent = editing ? 'Done' : 'Edit';
     $('editBtn').classList.toggle('on', editing);
     $('editBtn').hidden = S.locked;
@@ -247,6 +249,19 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
     $('lockBtn').firstChild.textContent = S.locked ? 'Locked' : 'Lock';
     $('lockBtn').classList.toggle('on', S.locked);
   }
+  // Shrink each label until it fits inside its button.
+  function fitAll() {
+    const base = Math.max(14, Math.min(22, window.innerWidth * 0.042));
+    for (const t of grid.querySelectorAll('.lbl')) {
+      const over = () => t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1;
+      let f = base; t.style.fontSize = f + 'px'; t.style.overflowWrap = 'normal';
+      while (f > 9 && over()) { f -= 1; t.style.fontSize = f + 'px'; }
+      if (over()) t.style.overflowWrap = 'anywhere';   // last resort: break inside a very long word
+    }
+  }
+  const fitRO = new ResizeObserver(() => fitAll()); fitRO.observe(grid);
+  document.fonts?.ready.then(fitAll);
+
   const occupant = (x, y, skip) => S.pads.find(p => p.id !== skip && x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h);
   const fits = (r, skip) => {
     if (r.x < 0 || r.y < 0 || r.w < 1 || r.h < 1 || r.x + r.w > S.cols || r.y + r.h > S.rows) return false;
