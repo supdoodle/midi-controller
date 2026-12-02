@@ -35,6 +35,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
   overflow:hidden;overflow-wrap:anywhere;line-height:1.1;transition:background .05s,transform .05s}
 .pad.on{background:var(--c);color:#fff;box-shadow:0 0 22px color-mix(in srgb,var(--c) 55%,transparent)}
 .pad.flash{transform:scale(.97)}
+.pad>span{max-height:100%;max-width:100%}
+.rot-left .pad>span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.rot-right .pad>span{writing-mode:vertical-rl}
 .pad small{position:absolute;left:8px;bottom:5px;font-size:11px;font-weight:500;color:var(--mute)}
 .pad.on small{color:#ffffffcc}
 .editing .pad{border-style:dashed;cursor:grab}
@@ -89,11 +92,9 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
     <div class="f"><label for="pLabel">Label</label><input type="text" id="pLabel" maxlength="40"></div>
     <div class="f"><span class="lab">Color</span><div class="sw" id="pColors"></div></div>
     <div class="f"><span class="lab">Behavior</span>
-      <div class="seg" id="pMode"><button data-v="toggle">Toggle</button><button data-v="tap">Tap</button></div>
+      <div class="seg" id="pMode"><button data-v="hold">Hold</button><button data-v="tap">Tap</button></div>
       <p class="hint" id="modeHint"></p>
     </div>
-    <div class="f" id="groupRow"><label for="pGroup">Group (optional)</label><input type="text" id="pGroup" maxlength="20" placeholder="e.g. loops">
-      <p class="hint">Toggles sharing a group act like radio buttons: turning one on turns the others off.</p></div>
     <div class="f"><span class="lab">Sends</span><div class="seg" id="pType"><button data-v="note">Note</button><button data-v="cc">CC</button></div></div>
     <div class="two">
       <div class="f"><label for="pNum">Number (0–127)</label><input type="number" id="pNum" min="0" max="127" inputmode="numeric"></div>
@@ -110,6 +111,10 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
     <h2 id="setTitle">Settings</h2>
     <div class="f"><label for="sOut">MIDI output</label><select id="sOut"></select>
       <button class="tb" id="sReconnect">Reconnect MIDI</button></div>
+    <div class="f"><label for="sRot">Button text</label><select id="sRot">
+      <option value="none">Normal (portrait)</option>
+      <option value="left">Rotated left — phone turned with its top to the right</option>
+      <option value="right">Rotated right — phone turned with its top to the left</option></select></div>
     <div class="two">
       <div class="f"><label for="sCols">Columns</label><input type="number" id="sCols" min="1" max="8" inputmode="numeric"></div>
       <div class="f"><label for="sRows">Rows</label><input type="number" id="sRows" min="1" max="12" inputmode="numeric"></div>
@@ -132,12 +137,12 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
 
   const defaults = () => {
     const pads = [];
-    for (let i = 0; i < 6; i++) pads.push({ id: uid(), x: i % 3, y: Math.floor(i / 3), w: 1, h: 1, label: 'Loop ' + (i + 1), color: COLORS[3], mode: 'toggle', group: 'loops', type: 'note', num: 36 + i, ch: 1 });
-    pads.push({ id: uid(), x: 0, y: 2, w: 3, h: 1, label: 'Blackout', color: COLORS[7], mode: 'toggle', group: '', type: 'note', num: 42, ch: 1 });
-    pads.push({ id: uid(), x: 0, y: 3, w: 1, h: 1, label: 'Strobe', color: COLORS[0], mode: 'toggle', group: '', type: 'note', num: 43, ch: 1 });
-    pads.push({ id: uid(), x: 1, y: 3, w: 1, h: 1, label: 'Color FX', color: COLORS[5], mode: 'toggle', group: '', type: 'note', num: 44, ch: 1 });
-    pads.push({ id: uid(), x: 2, y: 3, w: 1, h: 1, label: 'Fog', color: COLORS[1], mode: 'toggle', group: '', type: 'note', num: 45, ch: 1 });
-    return { cols: 3, rows: 5, pads, output: '', locked: false };
+    for (let i = 0; i < 6; i++) pads.push({ id: uid(), x: i % 3, y: Math.floor(i / 3), w: 1, h: 1, label: 'Loop ' + (i + 1), color: COLORS[3], mode: 'hold', type: 'note', num: 36 + i, ch: 1 });
+    pads.push({ id: uid(), x: 0, y: 2, w: 3, h: 1, label: 'Blackout', color: COLORS[7], mode: 'hold', type: 'note', num: 42, ch: 1 });
+    pads.push({ id: uid(), x: 0, y: 3, w: 1, h: 1, label: 'Strobe', color: COLORS[0], mode: 'hold', type: 'note', num: 43, ch: 1 });
+    pads.push({ id: uid(), x: 1, y: 3, w: 1, h: 1, label: 'Color FX', color: COLORS[5], mode: 'hold', type: 'note', num: 44, ch: 1 });
+    pads.push({ id: uid(), x: 2, y: 3, w: 1, h: 1, label: 'Fog', color: COLORS[1], mode: 'hold', type: 'note', num: 45, ch: 1 });
+    return { cols: 3, rows: 5, pads, output: '', locked: false, rotate: 'none' };
   };
 
   const clampInt = (v, lo, hi, d) => { v = parseInt(v, 10); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -148,16 +153,17 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
       const w = clampInt(p.w, 1, cols, 1), h = clampInt(p.h, 1, rows, 1);
       return { id: String(p.id || uid()), x: clampInt(p.x, 0, cols - w, 0), y: clampInt(p.y, 0, rows - h, 0), w, h,
         label: String(p.label ?? '').slice(0, 40), color: COLORS.includes(p.color) ? p.color : COLORS[0],
-        mode: p.mode === 'tap' ? 'tap' : 'toggle', group: String(p.group ?? '').slice(0, 20).trim(),
+        mode: p.mode === 'tap' ? 'tap' : 'hold',
         type: p.type === 'cc' ? 'cc' : 'note', num: clampInt(p.num, 0, 127, 36), ch: clampInt(p.ch, 1, 16, 1) };
     });
-    return { cols, rows, pads, output: String(s.output || ''), locked: !!s.locked };
+    return { cols, rows, pads, output: String(s.output || ''), locked: !!s.locked, rotate: ['left','right'].includes(s.rotate) ? s.rotate : 'none' };
   }
 
   let S;
   try { S = sanitize(JSON.parse(localStorage.getItem(KEY))); } catch { S = defaults(); }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
-  const on = new Set();          // ids of toggles currently on (not persisted)
+  const on = new Set();          // ids of pads currently held
+  const held = new Map();        // pointerId -> pad id
   let editing = false;
 
   const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1600); };
@@ -209,6 +215,8 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
     grid.style.gridTemplateColumns = `repeat(${S.cols}, minmax(0,1fr))`;
     grid.style.gridTemplateRows = `repeat(${S.rows}, minmax(0,1fr))`;
     $('app').classList.toggle('editing', editing);
+    $('app').classList.toggle('rot-left', S.rotate === 'left');
+    $('app').classList.toggle('rot-right', S.rotate === 'right');
     grid.innerHTML = '';
     if (editing) {
       for (let y = 0; y < S.rows; y++) for (let x = 0; x < S.cols; x++) {
@@ -253,30 +261,40 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
   }
 
   /* ---------- perform ---------- */
-  function press(p, el) {
+  const padEl = id => grid.querySelector(`[data-id="${id}"]`);
+  function press(p, el, pointerId) {
     navigator.vibrate?.(8);
     keepAwake();
     if (p.mode === 'tap') {
       pulse(p); el.classList.add('on', 'flash'); setTimeout(() => el.classList.remove('on', 'flash'), 120); return;
     }
-    const turnOn = !on.has(p.id);
-    if (turnOn && p.group) for (const q of S.pads) if (q.id !== p.id && q.group === p.group && on.has(q.id)) { on.delete(q.id); send(q, 0); }
-    if (turnOn) on.add(p.id); else on.delete(p.id);
-    send(p, turnOn);
-    for (const q of S.pads) grid.querySelector(`[data-id="${q.id}"]`)?.classList.toggle('on', on.has(q.id));
+    held.set(pointerId, p.id);
+    if (on.has(p.id)) return;            // another finger already holding it
+    on.add(p.id); send(p, 1); el.classList.add('on', 'flash');
   }
+  function release(pointerId) {
+    const id = held.get(pointerId); if (id === undefined) return;
+    held.delete(pointerId);
+    if ([...held.values()].includes(id)) return;
+    on.delete(id);
+    const p = S.pads.find(q => q.id === id); if (p) send(p, 0);
+    padEl(id)?.classList.remove('on', 'flash');
+  }
+  function releaseAll() { for (const k of [...held.keys()]) release(k); }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') releaseAll(); });
+  window.addEventListener('blur', releaseAll);
 
   /* ---------- pointer handling ---------- */
   let drag = null;
   grid.addEventListener('pointerdown', ev => {
     const el = ev.target.closest('.pad');
-    if (!editing) { if (el) { ev.preventDefault(); press(S.pads.find(p => p.id === el.dataset.id), el); } return; }
+    if (!editing) { if (el) { ev.preventDefault(); try { grid.setPointerCapture(ev.pointerId); } catch {} press(S.pads.find(p => p.id === el.dataset.id), el, ev.pointerId); } return; }
     if (!el) {
       const c = ev.target.closest('.cell'); if (!c) return;
       const x = +c.dataset.x, y = +c.dataset.y;
       const used = new Set(S.pads.filter(p => p.type === 'note').map(p => p.num));
       let n = 36; while (used.has(n) && n < 127) n++;
-      const p = { id: uid(), x, y, w: 1, h: 1, label: 'Button', color: COLORS[(S.pads.length) % COLORS.length], mode: 'toggle', group: '', type: 'note', num: n, ch: 1 };
+      const p = { id: uid(), x, y, w: 1, h: 1, label: 'Button', color: COLORS[(S.pads.length) % COLORS.length], mode: 'hold', type: 'note', num: n, ch: 1 };
       S.pads.push(p); save(); render(); openPad(p.id); return;
     }
     const p = S.pads.find(q => q.id === el.dataset.id);
@@ -297,6 +315,7 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
     drag.ghost.classList.toggle('bad', !drag.ok);
   });
   const endDrag = ev => {
+    release(ev.pointerId);
     if (!drag) return;
     const d = drag; drag = null;
     if (!d.moved) { if (ev.type === 'pointerup') openPad(d.p.id); return; }
@@ -313,23 +332,21 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
   function syncPadSheet() {
     for (const b of $('pColors').children) b.classList.toggle('sel', b.dataset.c === cur.color);
     segSet('pMode', cur.mode); segSet('pType', cur.type);
-    $('groupRow').hidden = cur.mode !== 'toggle';
-    $('modeHint').textContent = cur.mode === 'toggle' ? 'Tap = on (velocity/value 127), tap again = off.' : 'Every tap sends a quick on + off. Use if SoundSwitch flips the state itself on each press.';
+    $('modeHint').textContent = cur.mode === 'hold' ? 'On while your finger is down, off when you let go.' : 'Every tap sends a quick on + off, however long you press.';
   }
   function openPad(id) {
     cur = S.pads.find(p => p.id === id); if (!cur) return;
-    $('pLabel').value = cur.label; $('pGroup').value = cur.group; $('pNum').value = cur.num; $('pCh').value = cur.ch;
+    $('pLabel').value = cur.label; $('pNum').value = cur.num; $('pCh').value = cur.ch;
     syncPadSheet(); $('padSheet').hidden = false;
   }
   function readPad() {
     if (!cur) return;
     cur.label = $('pLabel').value.slice(0, 40);
-    cur.group = $('pGroup').value.trim().slice(0, 20);
     cur.num = clampInt($('pNum').value, 0, 127, cur.num);
     cur.ch = clampInt($('pCh').value, 1, 16, cur.ch);
   }
   $('pColors').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cur.color = b.dataset.c; syncPadSheet(); } });
-  $('pMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cur.mode = b.dataset.v; on.delete(cur.id); syncPadSheet(); } });
+  $('pMode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cur.mode = b.dataset.v; syncPadSheet(); } });
   $('pType').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cur.type = b.dataset.v; syncPadSheet(); } });
   $('pTest').addEventListener('click', () => { readPad(); pulse(cur); toast('Sent ' + (cur.type === 'cc' ? 'CC ' : 'note ') + cur.num); });
   $('pDup').addEventListener('click', () => {
@@ -354,12 +371,13 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
     sel.value = S.output;
   }
   function openSettings() {
-    fillOutputs(); $('sCols').value = S.cols; $('sRows').value = S.rows;
+    fillOutputs(); $('sRot').value = S.rotate; $('sCols').value = S.cols; $('sRows').value = S.rows;
     $('sJson').value = JSON.stringify({ cols: S.cols, rows: S.rows, pads: S.pads });
     $('setSheet').hidden = false;
   }
   $('sOut').addEventListener('change', () => { S.output = $('sOut').value; save(); setStatus(); });
   $('sReconnect').addEventListener('click', connect);
+  $('sRot').addEventListener('change', () => { S.rotate = $('sRot').value; save(); render(); });
   $('sCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('sJson').value); toast('Copied'); } catch { $('sJson').select(); toast('Select all and copy'); } });
   $('sLoad').addEventListener('click', () => {
     try { const n = sanitize(JSON.parse($('sJson').value)); S.cols = n.cols; S.rows = n.rows; S.pads = n.pads; on.clear(); save(); render(); openSettings(); toast('Layout loaded'); }
@@ -368,7 +386,7 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
   let resetArm = 0;
   $('sReset').addEventListener('click', () => {
     if (Date.now() - resetArm > 2500) { resetArm = Date.now(); toast('Tap Reset again to confirm'); return; }
-    const out = S.output; S = defaults(); S.output = out; on.clear(); save(); render(); openSettings(); toast('Layout reset');
+    const out = S.output, rot = S.rotate; S = defaults(); S.output = out; S.rotate = rot; on.clear(); save(); render(); openSettings(); toast('Layout reset');
   });
   $('sDone').addEventListener('click', () => {
     const c = clampInt($('sCols').value, 1, 8, S.cols), r = clampInt($('sRows').value, 1, 12, S.rows);
@@ -379,7 +397,7 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
   for (const sh of [$('padSheet'), $('setSheet')]) sh.addEventListener('click', e => { if (e.target === sh) { if (sh.id === 'padSheet') $('pDone').click(); else $('sDone').click(); } });
 
   /* ---------- header ---------- */
-  $('editBtn').addEventListener('click', () => { if (S.locked) return; editing = !editing; render(); });
+  $('editBtn').addEventListener('click', () => { if (S.locked) return; releaseAll(); editing = !editing; render(); });
   $('setBtn').addEventListener('click', openSettings);
   $('fsBtn').addEventListener('click', async () => {
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { toast('Fullscreen not available'); }
@@ -390,7 +408,7 @@ textarea{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);min-height:
   const bar = $('lockBar');
   $('lockBtn').addEventListener('pointerdown', ev => {
     ev.preventDefault();
-    if (!S.locked) { S.locked = true; editing = false; save(); render(); toast('Locked — hold Lock to unlock'); return; }
+    if (!S.locked) { releaseAll(); S.locked = true; editing = false; save(); render(); toast('Locked — hold Lock to unlock'); return; }
     holdStart = performance.now();
     const tick = () => {
       const k = Math.min(1, (performance.now() - holdStart) / 1000);
